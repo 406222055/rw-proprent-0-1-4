@@ -111,6 +111,115 @@ function enrichRental(rental, props) {
   };
 }
 
+function createCrew(store, payload) {
+  const crew = {
+    id: makeId('crew'),
+    name: requireText(payload, 'name'),
+    contactName: requireText(payload, 'contactName'),
+    contactPhone: requireText(payload, 'contactPhone'),
+    contactRole: String(payload.contactRole || '').trim(),
+    note: String(payload.note || '').trim(),
+    createdAt: new Date().toISOString()
+  };
+
+  if (store.crews.some((item) => item.name === crew.name)) {
+    throw badRequest('剧组名称已存在');
+  }
+
+  store.crews.unshift(crew);
+  return crew;
+}
+
+function updateCrew(store, crewId, payload) {
+  const crew = store.crews.find((item) => item.id === crewId);
+  if (!crew) {
+    throw notFound('剧组档案不存在');
+  }
+
+  const name = requireText(payload, 'name');
+  if (name !== crew.name && store.crews.some((item) => item.name === name)) {
+    throw badRequest('剧组名称已存在');
+  }
+
+  crew.name = name;
+  crew.contactName = requireText(payload, 'contactName');
+  crew.contactPhone = requireText(payload, 'contactPhone');
+  crew.contactRole = String(payload.contactRole || '').trim();
+  crew.note = String(payload.note || '').trim();
+
+  return crew;
+}
+
+function deleteCrew(store, crewId) {
+  const crewIndex = store.crews.findIndex((item) => item.id === crewId);
+  if (crewIndex === -1) {
+    throw notFound('剧组档案不存在');
+  }
+
+  const activeRentals = store.rentals.filter(
+    (rental) => rental.crewId === crewId && rental.status === 'rented'
+  );
+  if (activeRentals.length > 0) {
+    throw badRequest('该剧组存在进行中的订单，无法删除');
+  }
+
+  const unpaidRentals = store.rentals.filter(
+    (rental) => rental.crewId === crewId && rental.status === 'returned' && rental.compensationTotal > rental.paidTotal
+  );
+  if (unpaidRentals.length > 0) {
+    throw badRequest('该剧组存在未结清的赔付欠款，无法删除');
+  }
+
+  store.crews.splice(crewIndex, 1);
+  return { success: true };
+}
+
+function getCrewStats(crewId, rentals) {
+  const crewRentals = rentals.filter((rental) => rental.crewId === crewId);
+  const activeRentals = crewRentals.filter((rental) => rental.status === 'rented');
+  const returnedRentals = crewRentals.filter((rental) => rental.status === 'returned');
+
+  const unpaidCompensation = returnedRentals
+    .filter((rental) => rental.compensationTotal > rental.paidTotal)
+    .reduce((sum, rental) => sum + rental.compensationTotal - rental.paidTotal, 0);
+
+  return {
+    rentalCount: crewRentals.length,
+    activeRentalCount: activeRentals.length,
+    returnedRentalCount: returnedRentals.length,
+    rentTotal: crewRentals.reduce((sum, rental) => sum + rental.rentTotal, 0),
+    compensationTotal: crewRentals.reduce((sum, rental) => sum + rental.compensationTotal, 0),
+    paidTotal: crewRentals.reduce((sum, rental) => sum + rental.paidTotal, 0),
+    depositHeld: activeRentals.reduce((sum, rental) => sum + rental.depositTotal, 0),
+    unpaidCompensation
+  };
+}
+
+function enrichCrew(crew, rentals) {
+  const stats = getCrewStats(crew.id, rentals);
+  return {
+    ...crew,
+    ...stats,
+    hasUnpaid: stats.unpaidCompensation > 0
+  };
+}
+
+function enrichCrewDetail(crew, rentals, props) {
+  const crewRentals = rentals
+    .filter((rental) => rental.crewId === crew.id)
+    .map((rental) => enrichRental(rental, props))
+    .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+
+  const stats = getCrewStats(crew.id, rentals);
+
+  return {
+    ...crew,
+    ...stats,
+    hasUnpaid: stats.unpaidCompensation > 0,
+    rentals: crewRentals
+  };
+}
+
 function getSummary(store) {
   const activeRentals = store.rentals.filter((rental) => rental.status === 'rented');
   const returnedRentals = store.rentals.filter((rental) => rental.status === 'returned');
@@ -163,12 +272,40 @@ function createRental(store, payload) {
     throw badRequest('至少选择一个道具');
   }
 
+  let crewId = payload.crewId || null;
+  let crewName = payload.crewName;
+  let contactName = payload.contactName;
+  let contactPhone = payload.contactPhone;
+
+  if (payload.createCrew && payload.createCrew === 'true') {
+    const newCrew = createCrew(store, {
+      name: payload.crewName,
+      contactName: payload.contactName,
+      contactPhone: payload.contactPhone,
+      contactRole: payload.contactRole || '',
+      note: payload.crewNote || ''
+    });
+    crewId = newCrew.id;
+    crewName = newCrew.name;
+    contactName = newCrew.contactName;
+    contactPhone = newCrew.contactPhone;
+  } else if (crewId) {
+    const crew = store.crews.find((item) => item.id === crewId);
+    if (!crew) {
+      throw notFound('选择的剧组档案不存在');
+    }
+    crewName = crew.name;
+    contactName = crew.contactName;
+    contactPhone = crew.contactPhone;
+  }
+
   const rental = {
     id: makeId('rental'),
     orderNo: `RO${new Date().toISOString().slice(0, 10).replaceAll('-', '')}${String(store.rentals.length + 1).padStart(3, '0')}`,
-    crewName: requireText(payload, 'crewName'),
-    contactName: requireText(payload, 'contactName'),
-    contactPhone: requireText(payload, 'contactPhone'),
+    crewId,
+    crewName: requireText({ crewName }, 'crewName'),
+    contactName: requireText({ contactName }, 'contactName'),
+    contactPhone: requireText({ contactPhone }, 'contactPhone'),
     sceneName: requireText(payload, 'sceneName'),
     startDate: requireText(payload, 'startDate'),
     endDate: requireText(payload, 'endDate'),
@@ -287,6 +424,35 @@ async function handleApi(req, res, pathname) {
     const prop = createProp(store, await readBody(req));
     await writeStore(store);
     return sendJson(res, 201, prop);
+  }
+  if (method === 'GET' && pathname === '/api/crews') {
+    return sendJson(res, 200, store.crews.map((crew) => enrichCrew(crew, store.rentals)));
+  }
+  if (method === 'POST' && pathname === '/api/crews') {
+    const crew = createCrew(store, await readBody(req));
+    await writeStore(store);
+    return sendJson(res, 201, enrichCrew(crew, store.rentals));
+  }
+  const crewMatch = pathname.match(/^\/api\/crews\/([^/]+)$/);
+  if (crewMatch) {
+    const crewId = crewMatch[1];
+    if (method === 'GET') {
+      const crew = store.crews.find((item) => item.id === crewId);
+      if (!crew) {
+        throw notFound('剧组档案不存在');
+      }
+      return sendJson(res, 200, enrichCrewDetail(crew, store.rentals, store.props));
+    }
+    if (method === 'PUT') {
+      const crew = updateCrew(store, crewId, await readBody(req));
+      await writeStore(store);
+      return sendJson(res, 200, enrichCrew(crew, store.rentals));
+    }
+    if (method === 'DELETE') {
+      deleteCrew(store, crewId);
+      await writeStore(store);
+      return sendJson(res, 200, { success: true });
+    }
   }
   if (method === 'GET' && pathname === '/api/rentals') {
     return sendJson(res, 200, store.rentals.map((rental) => enrichRental(rental, store.props)));

@@ -5,9 +5,12 @@ const moneyFormatter = new Intl.NumberFormat('zh-CN', {
 });
 
 const state = {
+  crews: [],
   props: [],
   rentals: [],
-  summary: {}
+  summary: {},
+  editingCrewId: null,
+  currentCrewDetail: null
 };
 
 const damageLabels = {
@@ -28,6 +31,20 @@ const api = {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload)
+    });
+    return parseResponse(response);
+  },
+  async put(path, payload) {
+    const response = await fetch(path, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    return parseResponse(response);
+  },
+  async delete(path) {
+    const response = await fetch(path, {
+      method: 'DELETE'
     });
     return parseResponse(response);
   }
@@ -54,12 +71,14 @@ function toast(message) {
 }
 
 async function loadData() {
-  const [summary, props, rentals] = await Promise.all([
+  const [summary, crews, props, rentals] = await Promise.all([
     api.get('/api/summary'),
+    api.get('/api/crews'),
     api.get('/api/props'),
     api.get('/api/rentals')
   ]);
   state.summary = summary;
+  state.crews = crews;
   state.props = props;
   state.rentals = rentals;
   renderAll();
@@ -69,6 +88,8 @@ function renderAll() {
   renderSummary();
   renderActiveRentals();
   renderStockAlerts();
+  renderCrews();
+  renderCrewSelect();
   renderProps();
   renderRentalPicker();
   renderRentals();
@@ -231,6 +252,230 @@ function renderReturns() {
   });
 }
 
+function renderCrews() {
+  document.querySelector('#crewCards').innerHTML = state.crews.length
+    ? state.crews
+        .map(
+          (crew) => `
+      <article class="crew-card ${crew.hasUnpaid ? 'has-unpaid' : ''}" data-crew-id="${crew.id}">
+        ${crew.hasUnpaid ? '<div class="crew-alert"><span class="tag danger">⚠️ 有未结清赔付</span></div>' : ''}
+        <header>
+          <div>
+            <strong>${crew.name}</strong>
+            <div class="meta">${crew.contactName} ${crew.contactRole ? `· ${crew.contactRole}` : ''}</div>
+            <div class="meta">${crew.contactPhone}</div>
+          </div>
+          <span class="tag ${crew.activeRentalCount > 0 ? 'warn' : ''}">
+            ${crew.activeRentalCount > 0 ? `租借中 ${crew.activeRentalCount}` : '无活动订单'}
+          </span>
+        </header>
+        <div class="line-list">
+          <span>累计租期 ${crew.rentalCount} 次</span>
+          <span>租金合计 <span class="money">${money(crew.rentTotal)}</span></span>
+          <span>赔付合计 <span class="money">${money(crew.compensationTotal)}</span>，已收 <span class="money">${money(crew.paidTotal)}</span></span>
+          ${crew.depositHeld > 0 ? `<span>在押押金 <span class="money">${money(crew.depositHeld)}</span></span>` : ''}
+          ${crew.note ? `<span>备注：${crew.note}</span>` : ''}
+        </div>
+        <div class="card-actions">
+          <button type="button" class="secondary-action" data-action="view">查看详情</button>
+          <button type="button" class="secondary-action" data-action="edit">编辑</button>
+          <button type="button" class="danger-action" data-action="delete">删除</button>
+        </div>
+      </article>`
+        )
+        .join('')
+    : '<div class="empty">暂无剧组档案，可在左侧新建</div>';
+
+  document.querySelectorAll('.crew-card').forEach((card) => {
+    const crewId = card.dataset.crewId;
+    card.querySelector('[data-action="view"]').addEventListener('click', () => openCrewDetail(crewId));
+    card.querySelector('[data-action="edit"]').addEventListener('click', () => editCrew(crewId));
+    card.querySelector('[data-action="delete"]').addEventListener('click', () => deleteCrew(crewId));
+  });
+}
+
+function renderCrewSelect() {
+  const select = document.querySelector('#crewSelect');
+  if (!select) return;
+  select.innerHTML = '<option value="">请选择剧组...</option>' +
+    state.crews
+      .map((crew) => `<option value="${crew.id}">${crew.name} - ${crew.contactName} (${crew.contactPhone})</option>`)
+      .join('');
+}
+
+async function openCrewDetail(crewId) {
+  try {
+    const detail = await api.get(`/api/crews/${crewId}`);
+    state.currentCrewDetail = detail;
+    renderCrewDetail();
+    document.querySelector('#crewDetailModal').classList.add('show');
+  } catch (error) {
+    toast(error.message);
+  }
+}
+
+function renderCrewDetail() {
+  const crew = state.currentCrewDetail;
+  if (!crew) return;
+
+  document.querySelector('#crewDetailTitle').textContent = crew.name;
+
+  const unpaidSection = crew.hasUnpaid
+    ? `<div class="crew-warning-banner">
+        <strong>⚠️ 预警：存在未结清赔付欠款</strong>
+        <span>待收金额：<span class="money">${money(crew.unpaidCompensation)}</span></span>
+      </div>`
+    : '';
+
+  const statsHtml = `
+    <div class="detail-stats">
+      <div class="detail-stat">
+        <span>累计租期</span>
+        <strong>${crew.rentalCount} 次</strong>
+      </div>
+      <div class="detail-stat">
+        <span>进行中</span>
+        <strong>${crew.activeRentalCount} 单</strong>
+      </div>
+      <div class="detail-stat">
+        <span>租金合计</span>
+        <strong class="money">${money(crew.rentTotal)}</strong>
+      </div>
+      <div class="detail-stat">
+        <span>赔付合计</span>
+        <strong class="money">${money(crew.compensationTotal)}</strong>
+      </div>
+      <div class="detail-stat">
+        <span>已收赔付</span>
+        <strong class="money">${money(crew.paidTotal)}</strong>
+      </div>
+      <div class="detail-stat">
+        <span>在押押金</span>
+        <strong class="money">${money(crew.depositHeld)}</strong>
+      </div>
+    </div>
+  `;
+
+  const contactHtml = `
+    <div class="detail-section">
+      <h3>联系人信息</h3>
+      <div class="contact-info">
+        <p><strong>联系人：</strong>${crew.contactName} ${crew.contactRole ? `(${crew.contactRole})` : ''}</p>
+        <p><strong>联系电话：</strong>${crew.contactPhone}</p>
+        ${crew.note ? `<p><strong>备注：</strong>${crew.note}</p>` : ''}
+      </div>
+    </div>
+  `;
+
+  const rentalsHtml = `
+    <div class="detail-section">
+      <h3>历史租赁记录</h3>
+      ${crew.rentals.length
+        ? `<div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>单号</th>
+                  <th>租期</th>
+                  <th>场景</th>
+                  <th>状态</th>
+                  <th>租金</th>
+                  <th>押金</th>
+                  <th>赔付</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${crew.rentals
+                  .map(
+                    (rental) => `
+                  <tr>
+                    <td>${rental.orderNo}</td>
+                    <td>${rental.startDate}<br/>至 ${rental.endDate}</td>
+                    <td>${rental.sceneName}</td>
+                    <td><span class="tag ${rental.status === 'returned' ? '' : 'warn'}">${rental.status === 'returned' ? '已归还' : '租借中'}</span></td>
+                    <td class="money">${money(rental.rentTotal)}</td>
+                    <td class="money">${money(rental.depositTotal)}</td>
+                    <td class="money">${money(rental.compensationTotal)}</td>
+                  </tr>
+                `
+                  )
+                  .join('')}
+              </tbody>
+            </table>
+          </div>`
+        : '<div class="empty">暂无租赁记录</div>'}
+    </div>
+  `;
+
+  document.querySelector('#crewDetailBody').innerHTML = unpaidSection + statsHtml + contactHtml + rentalsHtml;
+}
+
+function editCrew(crewId) {
+  const crew = state.crews.find((c) => c.id === crewId);
+  if (!crew) return;
+
+  state.editingCrewId = crewId;
+  document.querySelector('#crewFormTitle').textContent = '编辑剧组档案';
+  document.querySelector('#crewResetBtn').style.display = 'inline-block';
+
+  const form = document.querySelector('#crewForm');
+  form.elements.id.value = crew.id;
+  form.elements.name.value = crew.name;
+  form.elements.contactName.value = crew.contactName;
+  form.elements.contactPhone.value = crew.contactPhone;
+  form.elements.contactRole.value = crew.contactRole || '';
+  form.elements.note.value = crew.note || '';
+
+  document.querySelector('#crews').scrollTop = 0;
+}
+
+function resetCrewForm() {
+  state.editingCrewId = null;
+  document.querySelector('#crewFormTitle').textContent = '新建剧组档案';
+  document.querySelector('#crewResetBtn').style.display = 'none';
+  document.querySelector('#crewForm').reset();
+}
+
+async function handleCrewSubmit(event) {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const payload = formDataToObject(form);
+
+  try {
+    if (state.editingCrewId) {
+      await api.put(`/api/crews/${state.editingCrewId}`, payload);
+      toast('剧组档案已更新');
+    } else {
+      await api.post('/api/crews', payload);
+      toast('剧组档案已创建');
+    }
+    resetCrewForm();
+    await loadData();
+  } catch (error) {
+    toast(error.message);
+  }
+}
+
+async function deleteCrew(crewId) {
+  const crew = state.crews.find((c) => c.id === crewId);
+  if (!crew) return;
+
+  if (!confirm(`确定要删除剧组「${crew.name}」吗？删除前会自动校验是否存在未结清或进行中的订单。`)) {
+    return;
+  }
+
+  try {
+    await api.delete(`/api/crews/${crewId}`);
+    toast('剧组档案已删除');
+    if (state.currentCrewDetail && state.currentCrewDetail.id === crewId) {
+      document.querySelector('#crewDetailModal').classList.remove('show');
+    }
+    await loadData();
+  } catch (error) {
+    toast(error.message);
+  }
+}
+
 function bindNavigation() {
   document.querySelectorAll('.nav-item').forEach((button) => {
     button.addEventListener('click', () => {
@@ -263,10 +508,51 @@ async function handleRentalSubmit(event) {
     .map((input) => ({ propId: input.dataset.propId, quantity: Number(input.value) }))
     .filter((item) => item.quantity > 0);
 
+  if (payload.crewSource === 'select') {
+    if (!payload.crewId) {
+      toast('请选择剧组');
+      return;
+    }
+    delete payload.crewName;
+    delete payload.contactName;
+    delete payload.contactPhone;
+  } else {
+    payload.createCrew = 'true';
+    if (!payload.crewName || !payload.contactName || !payload.contactPhone) {
+      toast('请填写完整的剧组信息');
+      return;
+    }
+  }
+  delete payload.crewSource;
+
   await api.post('/api/rentals', payload);
   form.reset();
+  document.querySelector('.crew-source-toggle input[value="select"]').checked = true;
+  toggleCrewSource();
   toast('租赁单已生成，库存已占用');
   await loadData();
+}
+
+function toggleCrewSource() {
+  const source = document.querySelector('.crew-source-toggle input:checked').value;
+  const selectGroup = document.querySelector('.crew-select-group');
+  const newGroup = document.querySelector('.crew-new-group');
+
+  if (source === 'select') {
+    selectGroup.style.display = 'block';
+    newGroup.style.display = 'none';
+    newGroup.querySelectorAll('input').forEach((input) => input.removeAttribute('required'));
+    selectGroup.querySelector('select').setAttribute('required', 'required');
+  } else {
+    selectGroup.style.display = 'none';
+    newGroup.style.display = 'grid';
+    newGroup.style.gridTemplateColumns = 'repeat(2, minmax(0, 1fr))';
+    newGroup.style.gap = '14px';
+    selectGroup.querySelector('select').removeAttribute('required');
+    newGroup.querySelector('[name="crewName"]').setAttribute('required', 'required');
+    newGroup.querySelector('[name="contactName"]').setAttribute('required', 'required');
+    newGroup.querySelector('[name="contactPhone"]').setAttribute('required', 'required');
+  }
 }
 
 async function handleReturnSubmit(event) {
@@ -293,6 +579,21 @@ function bindForms() {
   });
   document.querySelector('#rentalForm').addEventListener('submit', (event) => {
     handleRentalSubmit(event).catch((error) => toast(error.message));
+  });
+  document.querySelector('#crewForm').addEventListener('submit', (event) => {
+    handleCrewSubmit(event).catch((error) => toast(error.message));
+  });
+  document.querySelector('#crewResetBtn').addEventListener('click', resetCrewForm);
+  document.querySelectorAll('.crew-source-toggle input').forEach((radio) => {
+    radio.addEventListener('change', toggleCrewSource);
+  });
+  document.querySelector('#crewDetailClose').addEventListener('click', () => {
+    document.querySelector('#crewDetailModal').classList.remove('show');
+  });
+  document.querySelector('#crewDetailModal').addEventListener('click', (event) => {
+    if (event.target === event.currentTarget) {
+      event.currentTarget.classList.remove('show');
+    }
   });
 }
 

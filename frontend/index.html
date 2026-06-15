@@ -18,6 +18,7 @@
         </div>
         <nav>
           <button class="nav-item active" data-view="dashboard">总览</button>
+          <button class="nav-item" data-view="crews">剧组档案</button>
           <button class="nav-item" data-view="props">道具库</button>
           <button class="nav-item" data-view="rentals">租赁单</button>
           <button class="nav-item" data-view="returns">归还赔付</button>
@@ -64,6 +65,44 @@
           </div>
         </section>
 
+        <section class="view" id="crews">
+          <div class="content-grid">
+            <section class="panel">
+              <div class="panel-head">
+                <h2 id="crewFormTitle">新建剧组档案</h2>
+              </div>
+              <form id="crewForm" class="form-grid">
+                <input type="hidden" name="id" />
+                <label class="wide">剧组名称<input name="name" required placeholder="北城夜戏剧组" /></label>
+                <label>联系人<input name="contactName" required placeholder="制片主任" /></label>
+                <label>联系电话<input name="contactPhone" required placeholder="13800000000" /></label>
+                <label class="wide">职务<input name="contactRole" placeholder="制片主任 / 美术指导 / 场务" /></label>
+                <label class="wide">备注<textarea name="note" rows="3" placeholder="合作偏好、特殊要求或备注信息"></textarea></label>
+                <div class="wide form-actions">
+                  <button type="submit" class="primary-action">保存档案</button>
+                  <button type="button" class="secondary-action" id="crewResetBtn" style="display:none;">取消编辑</button>
+                </div>
+              </form>
+            </section>
+            <section class="panel list-panel">
+              <div class="panel-head">
+                <h2>剧组档案列表</h2>
+              </div>
+              <div id="crewCards" class="crew-list"></div>
+            </section>
+          </div>
+        </section>
+
+        <div class="modal" id="crewDetailModal">
+          <div class="modal-content">
+            <div class="modal-header">
+              <h2 id="crewDetailTitle">剧组详情</h2>
+              <button type="button" class="modal-close" id="crewDetailClose">&times;</button>
+            </div>
+            <div class="modal-body" id="crewDetailBody"></div>
+          </div>
+        </div>
+
         <section class="view" id="props">
           <div class="content-grid">
             <section class="panel">
@@ -98,9 +137,27 @@
                 <h2>新建租赁单</h2>
               </div>
               <form id="rentalForm" class="form-grid">
-                <label>剧组名称<input name="crewName" required placeholder="北城夜戏剧组" /></label>
-                <label>联系人<input name="contactName" required placeholder="制片主任" /></label>
-                <label>联系电话<input name="contactPhone" required placeholder="13800000000" /></label>
+                <label class="wide">
+                  剧组来源
+                  <div class="crew-source-toggle">
+                    <label><input type="radio" name="crewSource" value="select" checked /> 从档案选择</label>
+                    <label><input type="radio" name="crewSource" value="new" /> 临时新建</label>
+                  </div>
+                </label>
+                <div class="wide crew-select-group">
+                  <label>选择剧组
+                    <select name="crewId" id="crewSelect">
+                      <option value="">请选择剧组...</option>
+                    </select>
+                  </label>
+                </div>
+                <div class="crew-new-group" style="display:none;">
+                  <label>剧组名称<input name="crewName" placeholder="北城夜戏剧组" /></label>
+                  <label>联系人<input name="contactName" placeholder="制片主任" /></label>
+                  <label>联系电话<input name="contactPhone" placeholder="13800000000" /></label>
+                  <label>职务<input name="contactRole" placeholder="制片主任 / 美术指导" /></label>
+                  <label class="wide">备注<input name="crewNote" placeholder="备注信息" /></label>
+                </div>
                 <label>使用场景<input name="sceneName" required placeholder="咖啡馆内景" /></label>
                 <label>开始日期<input name="startDate" type="date" required /></label>
                 <label>结束日期<input name="endDate" type="date" required /></label>

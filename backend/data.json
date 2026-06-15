@@ -1,4 +1,24 @@
 {
+  "crews": [
+    {
+      "id": "crew-mqet3nuo-hd8xec",
+      "name": "???????",
+      "contactName": "??",
+      "contactPhone": "13900000000",
+      "contactRole": "",
+      "note": "",
+      "createdAt": "2026-06-15T06:02:37.056Z"
+    },
+    {
+      "id": "crew-mqet3ck6-lw1o7v",
+      "name": "????",
+      "contactName": "??",
+      "contactPhone": "13800000000",
+      "contactRole": "????",
+      "note": "????",
+      "createdAt": "2026-06-15T06:02:22.422Z"
+    }
+  ],
   "props": [
     {
       "id": "prop-camera-01",
@@ -43,5 +63,41 @@
       "createdAt": "2026-06-15T00:00:00.000Z"
     }
   ],
-  "rentals": []
+  "rentals": [
+    {
+      "id": "rental-mqetb2mi-b68v7u",
+      "orderNo": "RO20260615001",
+      "crewId": "crew-mqet3nuo-hd8xec",
+      "crewName": "???????",
+      "contactName": "??",
+      "contactPhone": "13900000000",
+      "sceneName": "测试场景",
+      "startDate": "2026-06-15",
+      "endDate": "2026-06-17",
+      "status": "returned",
+      "rentTotal": 780,
+      "depositTotal": 2000,
+      "compensationTotal": 2000,
+      "paidTotal": 0,
+      "note": "",
+      "createdAt": "2026-06-15T06:08:22.795Z",
+      "returnedAt": "2026-06-15T06:11:22.900Z",
+      "items": [
+        {
+          "id": "item-mqetb2mj-l90r0v",
+          "propId": "prop-camera-01",
+          "propName": "复古手持摄影机",
+          "quantity": 1,
+          "dailyRate": 260,
+          "deposit": 2000,
+          "days": 3,
+          "rentAmount": 780,
+          "depositAmount": 2000,
+          "returnCondition": "",
+          "damageLevel": "moderate",
+          "compensationAmount": 2000
+        }
+      ]
+    }
+  ]
 }

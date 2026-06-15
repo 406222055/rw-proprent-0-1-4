@@ -1,3 +1,15 @@
+CREATE TABLE crews (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL UNIQUE,
+  contact_name TEXT NOT NULL,
+  contact_phone TEXT NOT NULL,
+  contact_role TEXT NOT NULL DEFAULT '',
+  note TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL
+);
+
+CREATE INDEX idx_crews_name ON crews(name);
+
 CREATE TABLE props (
   id TEXT PRIMARY KEY,
   code TEXT NOT NULL UNIQUE,
@@ -16,6 +28,7 @@ CREATE TABLE props (
 CREATE TABLE rentals (
   id TEXT PRIMARY KEY,
   order_no TEXT NOT NULL UNIQUE,
+  crew_id TEXT REFERENCES crews(id) ON DELETE SET NULL,
   crew_name TEXT NOT NULL,
   contact_name TEXT NOT NULL,
   contact_phone TEXT NOT NULL,
